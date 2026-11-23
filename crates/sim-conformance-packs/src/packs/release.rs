@@ -45,6 +45,9 @@ mod observed;
 mod plan;
 #[path = "release_postimage.rs"]
 mod postimage_scope;
+#[cfg(test)]
+#[path = "release_projection_tests.rs"]
+mod projection_tests;
 #[path = "release_prove.rs"]
 mod prove_scope;
 #[path = "release_receipt.rs"]

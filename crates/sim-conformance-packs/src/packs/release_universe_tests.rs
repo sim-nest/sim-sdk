@@ -17,6 +17,11 @@ const CONSTANT_SEAL: &str = "000000000000000000000000000000000000000000000000000
 
 #[test]
 fn the_loaded_source_universe_is_admitted_as_claim_10() {
+    if super::super::projection_tests::portable_projection() {
+        let error = super::observe_source_universe(SUBJECT).expect_err("projected source");
+        assert_projected_gap(&error);
+        return;
+    }
     let loaded = sim_lib_world::universe::execute().expect("world seal");
     assert_eq!(loaded.unread_seal, loaded.exact_seal);
     assert_ne!(loaded.changed_fact_seal, loaded.exact_seal);
@@ -83,6 +88,14 @@ fn the_loaded_source_universe_is_admitted_as_claim_10() {
     );
 }
 
+fn assert_projected_gap(error: &crate::PackFailure) {
+    assert_eq!(error.code, "source-gap");
+    assert_eq!(
+        error.detail,
+        r#"Qualification("exact returned symlink-escape")"#
+    );
+}
+
 #[test]
 fn a_claim_label_supplies_nothing() {
     let error = super::observe_source_universe("completion/claim-10").expect_err("label");
@@ -131,7 +144,14 @@ fn a_forged_execution_is_refused() {
         "scripted-result",
     )];
     let error = super::admit(SUBJECT, &forged).expect_err("forged");
-    assert_eq!(error.code, "evidence-mismatch");
+    if super::super::projection_tests::portable_projection() {
+        assert_projected_gap(&error);
+    } else {
+        assert_eq!(
+            (error.code, error.detail.as_str()),
+            ("evidence-mismatch", super::FACT)
+        );
+    }
 }
 
 #[test]
