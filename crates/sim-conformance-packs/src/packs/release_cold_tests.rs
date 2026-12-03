@@ -18,6 +18,11 @@ const EXECUTION: &str = concat!(
 
 #[test]
 fn the_loaded_cold_comparison_is_admitted_as_claim_9() {
+    if super::super::projection_tests::portable_projection() {
+        let error = super::observe_cold_stage(SUBJECT).expect_err("projected source");
+        assert_projected_gap(&error);
+        return;
+    }
     let observed = super::observe_cold_stage(SUBJECT).expect("cold stage");
     assert_eq!(observed.result, "completion/claim-9");
     assert_eq!(observed.subject, SUBJECT);
@@ -52,6 +57,14 @@ fn the_loaded_cold_comparison_is_admitted_as_claim_9() {
     assert_eq!(
         super::bind_cold_stage(&forged).expect_err("relabel").code,
         "claim-relabelled"
+    );
+}
+
+fn assert_projected_gap(error: &crate::PackFailure) {
+    assert_eq!(error.code, "cold-gap");
+    assert_eq!(
+        error.detail,
+        r#"Qualification("portable phase denominator is incomplete")"#
     );
 }
 
@@ -103,7 +116,14 @@ fn a_forged_execution_is_refused() {
         "scripted-result",
     )];
     let error = super::admit(SUBJECT, &forged).expect_err("forged");
-    assert_eq!(error.code, "evidence-mismatch");
+    if super::super::projection_tests::portable_projection() {
+        assert_projected_gap(&error);
+    } else {
+        assert_eq!(
+            (error.code, error.detail.as_str()),
+            ("evidence-mismatch", super::FACT)
+        );
+    }
 }
 
 #[test]
