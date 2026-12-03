@@ -44,16 +44,20 @@ pub(super) fn portable_projection() -> bool {
     );
     for name in [env!("CARGO_PKG_NAME"), "sim-lib-world"] {
         let relative = format!("packages/{name}");
-        assert!(manifest
-            .lines()
-            .any(|line| line.trim() == format!("\"{relative}\",")));
+        assert!(
+            manifest
+                .lines()
+                .any(|line| line.trim() == format!("\"{relative}\","))
+        );
         let package = root.join(relative);
         let source = package.join("src");
         assert!(source.is_symlink());
-        assert!(!source
-            .canonicalize()
-            .expect("projected source")
-            .starts_with(package));
+        assert!(
+            !source
+                .canonicalize()
+                .expect("projected source")
+                .starts_with(package)
+        );
     }
     true
 }
