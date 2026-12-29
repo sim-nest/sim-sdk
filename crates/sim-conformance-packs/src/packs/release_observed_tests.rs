@@ -579,3 +579,40 @@ fn the_comparison_reads_the_file_the_checkout_actually_landed() {
     write_index(&lab.index, &first, false);
     refuse(&lab.obligations(), "checksum-mismatch");
 }
+
+#[test]
+fn the_release_set_is_recovered_from_the_issued_plan() {
+    let lab = Lab::open("issued-plan", false);
+    let mut input = lab.obligations();
+    assert_eq!(
+        input.unpublished.len(),
+        1,
+        "issued plan lost its source-only row"
+    );
+    // Ordered reconstruction survives: the source-only
+    // row (sim-base) and the registry row (sim-top)
+    // both appear, in dependency order, and the
+    // claim-specific receipt validates.
+    let observed = observe_release_obligations(SUBJECT, &input).expect("issued plan");
+    assert_eq!(
+        observed.order,
+        vec!["sim-base".to_owned(), "sim-top".to_owned()]
+    );
+    assert_eq!(
+        observed.identities,
+        vec![format!("git+{}:sim-base@0.1.0", lab.commit)]
+    );
+    assert_eq!(observed.published.len(), 1);
+    assert_eq!(observed.published[0].name, "sim-top");
+    bind_release_obligations(&observed).expect("claim-specific receipt");
+    // Selected subset only: dropping the source-only
+    // row from the issued plan changes the answer -
+    // the reconstruction follows the plan, not the
+    // registry row alone.
+    input.unpublished.clear();
+    let subset = observe_release_obligations(SUBJECT, &input).expect("subset");
+    assert_ne!(subset.order, observed.order);
+    assert!(subset.identities.is_empty());
+    assert_ne!(subset.result, observed.result);
+    assert_eq!(subset.published.len(), 1);
+}
