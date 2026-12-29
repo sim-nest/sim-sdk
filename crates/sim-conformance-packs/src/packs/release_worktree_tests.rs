@@ -163,3 +163,74 @@ fn git(dir: &Path, args: &[&str]) {
         .expect("git");
     assert!(status.success(), "{args:?}");
 }
+
+fn commit_package_with_deps(dir: &Path, name: &str, deps: &[&str]) -> String {
+    git(dir, &["init", "-b", "main"]);
+    git(dir, &["config", "user.email", "nv12@example.com"]);
+    git(dir, &["config", "user.name", "nv12"]);
+    let mut manifest = package_toml(name, false);
+    if !deps.is_empty() {
+        manifest.push_str("\n[dependencies]\n");
+        for dep in deps {
+            manifest.push_str(&format!("{dep} = \"0.1.0\"\n"));
+        }
+    }
+    std::fs::write(dir.join("Cargo.toml"), manifest).expect("manifest");
+    git(dir, &["add", "Cargo.toml"]);
+    git(dir, &["commit", "-m", "package"]);
+    head(dir)
+}
+
+#[test]
+fn a_source_only_obligation_survives_without_an_installed_dependency() {
+    // The obligation names a dependency that is
+    // installed nowhere. It is still carried
+    // through claim 21 at its own scope.
+    let dir = scratch("source-only");
+    let rev = commit_package_with_deps(&dir, "sim-source-only", &["sim-absent"]);
+    let observed = observe_git_release(SUBJECT, &[package(&dir, &rev, "Cargo.toml")]).expect("git");
+    let expected = format!("git+{rev}:sim-source-only@0.1.0");
+    assert_eq!(observed.identities, vec![expected.clone()]);
+    assert_eq!(observed.result, format!("completion/claim-21 {expected}"));
+    assert_eq!(
+        observed.scope,
+        CheckScopeId::from_text("release/git-worktree").expect("scope")
+    );
+    bind_git_release(&observed).expect("bind");
+    // Installed dependency present: a second
+    // package it depends on is committed beside
+    // it, and both are carried through.
+    let other = scratch("installed-dep");
+    let other_rev = commit_package(&other, "sim-installed", false);
+    let dir2 = scratch("with-installed");
+    let rev2 = commit_package_with_deps(&dir2, "sim-uses-installed", &["sim-installed"]);
+    let observed = observe_git_release(
+        SUBJECT,
+        &[
+            package(&dir2, &rev2, "Cargo.toml"),
+            package(&other, &other_rev, "Cargo.toml"),
+        ],
+    )
+    .expect("git with installed dependency");
+    assert_eq!(observed.identities.len(), 2);
+    assert!(
+        observed
+            .identities
+            .iter()
+            .any(|identity| { identity == &format!("git+{rev2}:sim-uses-installed@0.1.0") })
+    );
+    assert!(
+        observed
+            .identities
+            .iter()
+            .any(|identity| { identity == &format!("git+{other_rev}:sim-installed@0.1.0") })
+    );
+    assert_eq!(
+        observed.scope,
+        CheckScopeId::from_text("release/git-worktree").expect("scope")
+    );
+    bind_git_release(&observed).expect("bind");
+    std::fs::remove_dir_all(dir).ok();
+    std::fs::remove_dir_all(other).ok();
+    std::fs::remove_dir_all(dir2).ok();
+}
