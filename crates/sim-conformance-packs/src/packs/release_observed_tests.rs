@@ -616,3 +616,51 @@ fn the_release_set_is_recovered_from_the_issued_plan() {
     assert_ne!(subset.result, observed.result);
     assert_eq!(subset.published.len(), 1);
 }
+
+#[test]
+fn the_neutral_checker_consumes_both_packaged_corpus_cases() {
+    // Registry pair: the issued plan (source-only
+    // row plus published row) through the neutral
+    // checker at release/observed-obligations.
+    let lab = Lab::open("both-cases", false);
+    let observed = observe_release_obligations(SUBJECT, &lab.obligations()).expect("registry pair");
+    assert_eq!(
+        observed.scope,
+        CheckScopeId::from_text("release/observed-obligations").expect("registry scope")
+    );
+    assert_eq!(observed.published.len(), 1);
+    bind_release_obligations(&observed).expect("registry pair binds");
+    // Local pair: an unpublished package read from
+    // its git worktree through the same neutral
+    // checker at release/git-worktree.
+    let dir = std::env::temp_dir().join(format!("nv12-both-cases-local-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("local repo");
+    git(&dir, &["init", "-b", "main"]);
+    git(&dir, &["config", "user.email", "nv12@example.com"]);
+    git(&dir, &["config", "user.name", "nv12"]);
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"sim-local\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n",
+    )
+    .expect("local manifest");
+    git(&dir, &["add", "Cargo.toml"]);
+    git(&dir, &["commit", "-m", "package"]);
+    let rev = head(&dir);
+    let local = crate::packs::release::observe_git_release(
+        SUBJECT,
+        &[GitPackage {
+            repository: dir.clone(),
+            commit: rev.clone(),
+            manifest: "Cargo.toml".to_owned(),
+        }],
+    )
+    .expect("local pair");
+    assert_eq!(local.identities, vec![format!("git+{rev}:sim-local@0.1.0")]);
+    assert_eq!(
+        local.scope,
+        CheckScopeId::from_text("release/git-worktree").expect("local scope")
+    );
+    crate::packs::release::bind_git_release(&local).expect("local pair binds");
+    let _ = std::fs::remove_dir_all(&dir);
+}
