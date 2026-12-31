@@ -18,6 +18,8 @@ mod executor_scope;
 mod executor_support;
 mod harness;
 mod hot_noop;
+#[cfg(test)]
+mod progress_note;
 mod source_invoke;
 // Projection custody stays out of this package build. Its resolver closure is
 // not part of the portable checker.
