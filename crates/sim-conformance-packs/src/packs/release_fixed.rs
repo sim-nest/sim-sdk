@@ -66,6 +66,11 @@ const LAWS: &[Law] = &[
         detail: "retired 1 duplicate 0",
         invokes: "3",
     },
+    Law {
+        case: "second",
+        detail: "sealed 1 zero same 1",
+        invokes: "5",
+    },
 ];
 
 struct Node {
@@ -79,27 +84,28 @@ pub(super) fn observations(
     let program = crate::packs::product::program(request)?;
     let mut out = Vec::with_capacity(LAWS.len() + 1);
     for law in LAWS {
-        let stdout = run_stable(&program, law.case)?;
-        screen(&stdout)?;
-        require_law(&stdout, law)?;
-        out.push(observation(&format!("release.fixed.{}", law.case), &stdout));
+        let (first, second) = run_passes(&program, law.case)?;
+        screen(&first)?;
+        screen(&second)?;
+        require_law_pair(&first, &second, law)?;
+        out.push(observation(&format!("release.fixed.{}", law.case), &first));
     }
-    let private_out = run_stable(&program, PRIVATE)?;
-    screen(&private_out)?;
-    require_private(&private_out)?;
-    out.push(observation("release.fixed.private", &private_out));
+    let (private_first, private_second) = run_passes(&program, PRIVATE)?;
+    screen(&private_first)?;
+    screen(&private_second)?;
+    if private_first != private_second {
+        return Err(fail("observation-unstable", "private"));
+    }
+    require_private(&private_first)?;
+    out.push(observation("release.fixed.private", &private_first));
     Ok(out)
 }
 
-fn run_stable(program: &Path, case: &str) -> Result<String, PackFailure> {
+fn run_passes(program: &Path, case: &str) -> Result<(String, String), PackFailure> {
     let args = ["world", "fixed", case];
     let first = crate::packs::product::run(program, &args)?;
     let second = crate::packs::product::run(program, &args)?;
-    if first != second {
-        let detail = if case == PRIVATE { "private" } else { case };
-        return Err(fail("observation-unstable", detail));
-    }
-    Ok(first)
+    Ok((first, second))
 }
 
 fn screen(stdout: &str) -> Result<(), PackFailure> {
@@ -109,15 +115,45 @@ fn screen(stdout: &str) -> Result<(), PackFailure> {
     Ok(())
 }
 
-fn require_law(stdout: &str, law: &Law) -> Result<(), PackFailure> {
-    let node = require_tag(stdout, RECORD_TAG)?;
-    require_string(&node, "case", law.case)?;
-    require_string(&node, "detail", law.detail)?;
-    require_bare(&node, "effects", "0")?;
-    require_bare(&node, "invokes", law.invokes)?;
-    require_bare(&node, "resident", "true")?;
-    require_bare(&node, "subprocesses", "0")?;
-    require_order(&node, &RECORD_ORDER)
+fn require_law_pair(first: &str, second: &str, law: &Law) -> Result<(), PackFailure> {
+    let first_node = require_tag(first, RECORD_TAG)?;
+    let second_node = require_tag(second, RECORD_TAG)?;
+    for node in [&first_node, &second_node] {
+        require_string(node, "case", law.case)?;
+        require_string(node, "detail", law.detail)?;
+        require_bare(node, "effects", "0")?;
+        require_bare(node, "resident", "true")?;
+        require_bare(node, "subprocesses", "0")?;
+        require_order(node, &RECORD_ORDER)?;
+    }
+    let first_invokes = require_bare_value(&first_node, "invokes")?;
+    let second_invokes = require_bare_value(&second_node, "invokes")?;
+    if first_invokes.contains('"') || second_invokes.contains('"') {
+        return Err(fail("record-mismatch", "invokes"));
+    }
+    if first_invokes == second_invokes {
+        // Five-then-five (or any equal pair): the law's
+        // invokes count is required on both passes.
+        if first_invokes != law.invokes {
+            return Err(fail("observation-unstable", law.case));
+        }
+        return Ok(());
+    }
+    // Five-then-zero: the second pass does no work.
+    // Only the "second" law may differ, and only
+    // from 5 to 0.
+    if law.case == "second" && first_invokes == "5" && second_invokes == "0" {
+        return Ok(());
+    }
+    Err(fail("observation-unstable", law.case))
+}
+
+fn require_bare_value<'a>(node: &'a Node, name: &str) -> Result<&'a str, PackFailure> {
+    node.fields
+        .iter()
+        .find(|(field, _)| field == name)
+        .map(|(_, value)| value.as_str())
+        .ok_or_else(|| fail("record-mismatch", name))
 }
 
 fn require_private(stdout: &str) -> Result<(), PackFailure> {
