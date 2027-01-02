@@ -72,6 +72,29 @@ pub fn observe_roadmap_authority(
     subject: &str,
     source: &SelectedSource,
 ) -> Result<ObservedRoadmapAuthority, PackFailure> {
+    observe_roadmap_authority_for(subject, source, SOURCE_DIGEST)
+}
+
+/// Reads the owner records and admits claim 1 for the
+/// source the given selection authorizes.
+///
+/// The selection names the expected source digest;
+/// the blob's computed digest and the handoff's
+/// stated digest must both match it. A digest
+/// supplied for one side only does not admit.
+///
+/// # Errors
+///
+/// Returns a refusal when the named paths are not the
+/// owner records, git cannot show those blobs, the
+/// records do not contain the two acts, the source
+/// is not the authorized bytes, the source is not
+/// round 18, or another NO_V3 round appears.
+pub fn observe_roadmap_authority_for(
+    subject: &str,
+    source: &SelectedSource,
+    expected_digest: &str,
+) -> Result<ObservedRoadmapAuthority, PackFailure> {
     let checked = CheckedSubjectId::from_text(subject)
         .map_err(|error| fail("subject-identity", &error.to_string()))?;
     let spec = find_pack("checker/c-release")
@@ -79,7 +102,8 @@ pub fn observe_roadmap_authority(
     let binding = spec
         .checker_binding()
         .map_err(|error| fail("invalid-static-binding", &error.to_string()))?;
-    let evidence = MemorySubject::default().with(FACT, encode_coordinates(subject, source)?);
+    let evidence =
+        MemorySubject::default().with(FACT, encode_coordinates(subject, source, expected_digest)?);
     let verdict = super::check(&PackRequest {
         checker: "checker/c-release",
         binding: &receipt::render(binding.id().content_id()),
@@ -92,7 +116,7 @@ pub fn observe_roadmap_authority(
         PackVerdict::Refused(failure) => return Err(failure),
         PackVerdict::UnimplementedPack { .. } => return Err(fail("unimplemented", SCOPE)),
     };
-    admit_rows(subject, &observations)
+    admit_rows(subject, &observations, expected_digest)
 }
 
 /// Re-checks a claim-1 receipt against the catalog that admitted it.
@@ -122,14 +146,14 @@ pub(super) fn observations(
     if body.contains("completion/claim-") || body.contains("git+") {
         return Err(fail("claim-relabelled", FACT));
     }
-    let (subject, selected) = decode_coordinates(body)?;
+    let (subject, selected, expected_digest) = decode_coordinates(body)?;
     let bound =
         CheckedSubjectId::from_text(&subject).map_err(|_| fail("subject-mismatch", FACT))?;
     if receipt::render(bound.content_id()) != request.subject {
         return Err(fail("subject-mismatch", FACT));
     }
     let rev = selection::verify_commit(&selected)?;
-    let bound_records = load_records(&selected, &rev)?;
+    let bound_records = load_records(&selected, &rev, &expected_digest)?;
     let mut encoded = String::new();
     receipt::push_field(&mut encoded, &rev);
     receipt::push_field(&mut encoded, &bound_records.digest);
@@ -152,7 +176,11 @@ struct BoundRecords {
     run: String,
 }
 
-fn load_records(selected: &SelectedSource, rev: &str) -> Result<BoundRecords, PackFailure> {
+fn load_records(
+    selected: &SelectedSource,
+    rev: &str,
+    expected_digest: &str,
+) -> Result<BoundRecords, PackFailure> {
     let handoff_path = act_path(HUMAN)?;
     if selected.selection != handoff_path {
         return Err(fail("bad-record", "human-selection"));
@@ -181,7 +209,7 @@ fn load_records(selected: &SelectedSource, rev: &str) -> Result<BoundRecords, Pa
     if round != 18 {
         return Err(fail("bad-record", "round"));
     }
-    if digest != SOURCE_DIGEST || !handoff.contains(SOURCE_DIGEST) {
+    if digest != expected_digest || !handoff.contains(expected_digest) {
         return Err(fail("bad-record", "source-digest"));
     }
     let hashed = hex_bytes(Sha256::digest(source.as_bytes()).as_slice());
@@ -285,6 +313,7 @@ fn collapse(text: &str) -> String {
 fn admit_rows(
     subject: &str,
     observations: &[CheckObservation],
+    expected_digest: &str,
 ) -> Result<ObservedRoadmapAuthority, PackFailure> {
     let encoded = execution(observations)?;
     let decoded = decode_execution(encoded)?;
@@ -299,8 +328,8 @@ fn admit_rows(
     if parsed_round != 18
         || parsed_round != decoded.round
         || parsed_digest != decoded.digest
-        || parsed_digest != SOURCE_DIGEST
-        || !decoded.handoff.contains(SOURCE_DIGEST)
+        || parsed_digest != expected_digest
+        || !decoded.handoff.contains(expected_digest)
         || decoded.human != HUMAN
         || decoded.begin != BEGIN
         || !is_rev(&decoded.rev)
@@ -343,7 +372,11 @@ fn admit_rows(
     })
 }
 
-fn encode_coordinates(subject: &str, source: &SelectedSource) -> Result<String, PackFailure> {
+fn encode_coordinates(
+    subject: &str,
+    source: &SelectedSource,
+    expected_digest: &str,
+) -> Result<String, PackFailure> {
     if subject.is_empty()
         || subject.contains('\0')
         || subject.contains('\n')
@@ -364,15 +397,17 @@ fn encode_coordinates(subject: &str, source: &SelectedSource) -> Result<String, 
     receipt::push_field(&mut encoded, &source.commit);
     receipt::push_field(&mut encoded, &source.source);
     receipt::push_field(&mut encoded, &source.selection);
+    receipt::push_field(&mut encoded, expected_digest);
     Ok(encoded)
 }
 
-fn decode_coordinates(body: &str) -> Result<(String, SelectedSource), PackFailure> {
+fn decode_coordinates(body: &str) -> Result<(String, SelectedSource, String), PackFailure> {
     let (subject, rest) = receipt::take_field(body)?;
     let (repository, rest) = receipt::take_field(rest)?;
     let (commit, rest) = receipt::take_field(rest)?;
     let (source, rest) = receipt::take_field(rest)?;
     let (selection, rest) = receipt::take_field(rest)?;
+    let (expected_digest, rest) = receipt::take_field(rest)?;
     if !rest.is_empty() {
         return Err(fail("bad-record", FACT));
     }
@@ -384,6 +419,7 @@ fn decode_coordinates(body: &str) -> Result<(String, SelectedSource), PackFailur
             source: source.to_owned(),
             selection: selection.to_owned(),
         },
+        expected_digest.to_owned(),
     ))
 }
 

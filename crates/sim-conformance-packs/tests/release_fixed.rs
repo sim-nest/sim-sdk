@@ -24,6 +24,7 @@ const LAWS: &[(&str, &str, &str)] = &[
     ("gap", "proof-failed claim/alpha,claim/beta", "3"),
     ("oscillate", "oscillation fact/alpha same 1", "5"),
     ("retire", "retired 1 duplicate 0", "3"),
+    ("second", "sealed 1 zero same 1", "5"),
 ];
 
 fn render(id: &sim_kernel::ContentId) -> String {
@@ -132,9 +133,21 @@ fn dispatch(changed: Option<(&str, &str)>, private_record: Option<&str>, receipt
             record = replacement.to_owned();
         }
         assert!(!record.contains('\''), "{record}");
-        body.push_str(&format!(
-            "  {case})\n    printf '%s\\n' {case} >> \"$LOG\"\n    printf '%s\\n' '{record}'\n"
-        ));
+        if *case == "second" && changed.is_none_or(|(name, _)| name != *case) {
+            // Unchanged "second": first pass does the
+            // work (invokes 5); the second pass does
+            // none (invokes 0). A changed record is
+            // printed verbatim on both passes.
+            let zero = record.replace("(invokes 5)", "(invokes 0)");
+            assert!(!zero.contains('\''));
+            body.push_str(&format!(
+                "  {case})\n    n=$(grep -c '^{case}$' \"$LOG\" || true)\n    printf '%s\\n' {case} >> \"$LOG\"\n    if [ \"$n\" = 0 ]; then printf '%s\\n' '{record}'; else printf '%s\\n' '{zero}'; fi\n"
+            ));
+        } else {
+            body.push_str(&format!(
+                "  {case})\n    printf '%s\\n' {case} >> \"$LOG\"\n    printf '%s\\n' '{record}'\n"
+            ));
+        }
         if receipt && *case == "again" {
             body.push_str(
                 "    printf '%s\\n' '#(world/load-receipt-v1 (provider \"platform/site/model\") (loader \"loader/static-v1\") (artifact \"lib/world-command\"))'\n",
@@ -248,6 +261,48 @@ fn a_second_pass_does_zero_work() {
     let (code, detail) = refusal(&execute(&command(&program)));
     assert_eq!(code, "record-mismatch", "{detail}");
     assert_eq!(detail, "detail");
+}
+
+#[test]
+fn five_then_zero_is_a_distinct_second_pass() {
+    // The "second" law does the work on the first
+    // pass (invokes 5) and none on the second
+    // (invokes 0): the pair is accepted, not
+    // reported as unstable.
+    let (dir, program) = run_dispatch("five-zero", None, None, false);
+    let verdict = execute(&command(&program));
+    let stdout = pass_value(&verdict, "release.fixed.second");
+    assert_eq!(stdout, format!("{}\n", law_record("second")));
+    let log = std::fs::read_to_string(dir.join("ran.log")).unwrap();
+    assert_eq!(log.matches("second").count(), 2);
+}
+
+#[test]
+fn five_then_five_reports_both_passes_working() {
+    // A "second" record that does the work on both
+    // passes (invokes 5 twice) is accepted on the
+    // equal-invokes path, distinctly from zero work.
+    let both_five = law_record("second");
+    let (_dir, program) = run_dispatch(
+        "five-five",
+        Some(("second", both_five.as_str())),
+        None,
+        false,
+    );
+    let verdict = execute(&command(&program));
+    let stdout = pass_value(&verdict, "release.fixed.second");
+    assert_eq!(stdout, format!("{}\n", both_five));
+}
+
+#[test]
+fn foreign_subject_leaves_a_scoped_gap() {
+    // A record naming another case for the "second"
+    // slot refuses on the case field, scoped to it.
+    let foreign = law_record("again");
+    let (_dir, program) = run_dispatch("foreign", Some(("second", foreign.as_str())), None, false);
+    let (code, detail) = refusal(&execute(&command(&program)));
+    assert_eq!(code, "record-mismatch", "{detail}");
+    assert_eq!(detail, "case");
 }
 
 #[test]
