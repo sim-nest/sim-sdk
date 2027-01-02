@@ -17,6 +17,7 @@ const CONSTANT_SEAL: &str = "000000000000000000000000000000000000000000000000000
 
 #[test]
 fn the_loaded_surfaces_are_admitted_as_claim_2() {
+    let _world = crate::world_lock();
     let loaded = sim_lib_world::surfaces::execute().expect("world seal");
     assert_ne!(loaded.planned_seal, loaded.exact_seal);
     assert_ne!(loaded.unresolved_owner_seal, loaded.exact_seal);
@@ -99,6 +100,7 @@ fn the_loaded_surfaces_are_admitted_as_claim_2() {
 
 #[test]
 fn a_claim_label_supplies_nothing() {
+    let _world = crate::world_lock();
     let error = super::observe_ownership_final("completion/claim-2").expect_err("label");
     assert_eq!(error.code, "bad-record");
     let spec = find_pack("checker/c-own").expect("checker");
@@ -121,6 +123,7 @@ fn a_claim_label_supplies_nothing() {
 
 #[test]
 fn a_missing_fact_supplies_nothing() {
+    let _world = crate::world_lock();
     let spec = find_pack("checker/c-own").expect("checker");
     let binding = spec.checker_binding().expect("binding");
     let binding = receipt::render(binding.id().content_id());
@@ -140,6 +143,7 @@ fn a_missing_fact_supplies_nothing() {
 
 #[test]
 fn a_succession_record_is_not_an_ownership_final_fact() {
+    let _world = crate::world_lock();
     let spec = find_pack("checker/c-own").expect("checker");
     let binding = spec.checker_binding().expect("binding");
     let binding = receipt::render(binding.id().content_id());
@@ -165,6 +169,7 @@ fn a_succession_record_is_not_an_ownership_final_fact() {
 
 #[test]
 fn a_forged_execution_is_refused() {
+    let _world = crate::world_lock();
     let forged = vec![super::observation(
         "completion.execution",
         "scripted-result",
@@ -175,6 +180,7 @@ fn a_forged_execution_is_refused() {
 
 #[test]
 fn the_ownership_final_scope_is_implemented_without_changing_activation() {
+    let _world = crate::world_lock();
     let spec = find_pack("checker/c-own").expect("ownership");
     assert!(spec.allowed_scopes.contains(&"completion/ownership-final"));
     assert!(

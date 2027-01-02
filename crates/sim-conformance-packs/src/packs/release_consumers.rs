@@ -26,7 +26,7 @@ const EXPECTED: &str = concat!(
     "loaded-project equal-diff changed-diff why read-only compose ",
     "index-routes helper-refused unknown-refused unrelated-refused"
 );
-const INDEX: &str = "route/explain-semantic-world-change\nroute/run-world-command";
+const INDEX: &str = "route/explain-semantic-world-change\nroute/run-world-command\nrecipe/sim-runtime/crates/sim-lib-world/01-projection/world-explain";
 
 /// Receipt admitted after the loaded world consumers hold.
 #[derive(Debug)]
