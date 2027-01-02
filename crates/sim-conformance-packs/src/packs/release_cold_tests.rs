@@ -18,6 +18,7 @@ const EXECUTION: &str = concat!(
 
 #[test]
 fn the_loaded_cold_comparison_is_admitted_as_claim_9() {
+    let _world = crate::world_lock();
     if super::super::projection_tests::portable_projection() {
         let error = super::observe_cold_stage(SUBJECT).expect_err("projected source");
         assert_projected_gap(&error);
@@ -70,6 +71,7 @@ fn assert_projected_gap(error: &crate::PackFailure) {
 
 #[test]
 fn a_claim_label_supplies_nothing() {
+    let _world = crate::world_lock();
     let error = super::observe_cold_stage("completion/claim-9").expect_err("label");
     assert_eq!(error.code, "bad-record");
     let spec = find_pack("checker/c-release").expect("checker");
@@ -92,6 +94,7 @@ fn a_claim_label_supplies_nothing() {
 
 #[test]
 fn a_missing_fact_supplies_nothing() {
+    let _world = crate::world_lock();
     let spec = find_pack("checker/c-release").expect("checker");
     let binding = spec.checker_binding().expect("binding");
     let binding = receipt::render(binding.id().content_id());
@@ -111,6 +114,7 @@ fn a_missing_fact_supplies_nothing() {
 
 #[test]
 fn a_forged_execution_is_refused() {
+    let _world = crate::world_lock();
     let forged = vec![super::observation(
         "completion.execution",
         "scripted-result",
@@ -128,6 +132,7 @@ fn a_forged_execution_is_refused() {
 
 #[test]
 fn the_cold_stage_scope_is_implemented_without_changing_activation() {
+    let _world = crate::world_lock();
     let spec = find_pack("checker/c-release").expect("release");
     assert!(spec.allowed_scopes.contains(&"completion/cold-stage"));
     assert!(spec.implemented_scopes.contains(&"completion/cold-stage"));
