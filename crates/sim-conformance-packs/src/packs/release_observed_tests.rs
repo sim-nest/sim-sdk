@@ -528,3 +528,139 @@ fn git(dir: &Path, args: &[&str]) {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn the_comparison_reads_the_file_the_checkout_actually_landed() {
+    let mut lab = Lab::open("landed-file", false);
+    // Independent readback: a fresh read of the
+    // landed file's bytes, not a cached model
+    // value, is what the observed checksum must
+    // match.
+    let observed = observe_release_obligations(SUBJECT, &lab.obligations()).expect("obligations");
+    assert_eq!(observed.published[0].checksum, sha256_file(&lab.krate));
+    let first = observed.published[0].checksum.clone();
+    // Switch the path to a second landed file: the
+    // comparison follows the file actually read.
+    let other = lab.root.join("sim-top-other.crate");
+    let stage = lab.root.join("stage-other");
+    let member = stage.join("sim-top-0.1.0");
+    std::fs::create_dir_all(&member).expect("stage-other");
+    std::fs::write(member.join("Cargo.toml"), TOP).expect("crate manifest");
+    std::fs::write(
+        member.join(".cargo_vcs_info.json"),
+        format!(r#"{{"git":{{"sha1":"{}"}},"path_in_vcs":""}}"#, lab.commit),
+    )
+    .expect("vcs");
+    std::fs::write(member.join("extra.txt"), b"second landing\n").expect("extra");
+    let packed = Command::new("tar")
+        .args([
+            "-czf",
+            other.to_str().expect("other crate"),
+            "-C",
+            stage.to_str().expect("stage-other"),
+            "sim-top-0.1.0",
+        ])
+        .output()
+        .expect("tar");
+    assert!(
+        packed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&packed.stderr)
+    );
+    let second = sha256_file(&other);
+    assert_ne!(second, first, "the second landing must digest differently");
+    lab.krate = other.clone();
+    write_index(&lab.index, &second, false);
+    let observed = observe_release_obligations(SUBJECT, &lab.obligations()).expect("switched path");
+    assert_eq!(observed.published[0].checksum, second);
+    // Keep the index at the first file's model
+    // value while the path reads the second file:
+    // the independent readback refuses.
+    write_index(&lab.index, &first, false);
+    refuse(&lab.obligations(), "checksum-mismatch");
+}
+
+#[test]
+fn the_release_set_is_recovered_from_the_issued_plan() {
+    let lab = Lab::open("issued-plan", false);
+    let mut input = lab.obligations();
+    assert_eq!(
+        input.unpublished.len(),
+        1,
+        "issued plan lost its source-only row"
+    );
+    // Ordered reconstruction survives: the source-only
+    // row (sim-base) and the registry row (sim-top)
+    // both appear, in dependency order, and the
+    // claim-specific receipt validates.
+    let observed = observe_release_obligations(SUBJECT, &input).expect("issued plan");
+    assert_eq!(
+        observed.order,
+        vec!["sim-base".to_owned(), "sim-top".to_owned()]
+    );
+    assert_eq!(
+        observed.identities,
+        vec![format!("git+{}:sim-base@0.1.0", lab.commit)]
+    );
+    assert_eq!(observed.published.len(), 1);
+    assert_eq!(observed.published[0].name, "sim-top");
+    bind_release_obligations(&observed).expect("claim-specific receipt");
+    // Selected subset only: dropping the source-only
+    // row from the issued plan changes the answer -
+    // the reconstruction follows the plan, not the
+    // registry row alone.
+    input.unpublished.clear();
+    let subset = observe_release_obligations(SUBJECT, &input).expect("subset");
+    assert_ne!(subset.order, observed.order);
+    assert!(subset.identities.is_empty());
+    assert_ne!(subset.result, observed.result);
+    assert_eq!(subset.published.len(), 1);
+}
+
+#[test]
+fn the_neutral_checker_consumes_both_packaged_corpus_cases() {
+    // Registry pair: the issued plan (source-only
+    // row plus published row) through the neutral
+    // checker at release/observed-obligations.
+    let lab = Lab::open("both-cases", false);
+    let observed = observe_release_obligations(SUBJECT, &lab.obligations()).expect("registry pair");
+    assert_eq!(
+        observed.scope,
+        CheckScopeId::from_text("release/observed-obligations").expect("registry scope")
+    );
+    assert_eq!(observed.published.len(), 1);
+    bind_release_obligations(&observed).expect("registry pair binds");
+    // Local pair: an unpublished package read from
+    // its git worktree through the same neutral
+    // checker at release/git-worktree.
+    let dir = std::env::temp_dir().join(format!("nv12-both-cases-local-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("local repo");
+    git(&dir, &["init", "-b", "main"]);
+    git(&dir, &["config", "user.email", "nv12@example.com"]);
+    git(&dir, &["config", "user.name", "nv12"]);
+    std::fs::write(
+        dir.join("Cargo.toml"),
+        "[package]\nname = \"sim-local\"\nversion = \"0.1.0\"\nedition = \"2021\"\npublish = false\n",
+    )
+    .expect("local manifest");
+    git(&dir, &["add", "Cargo.toml"]);
+    git(&dir, &["commit", "-m", "package"]);
+    let rev = head(&dir);
+    let local = crate::packs::release::observe_git_release(
+        SUBJECT,
+        &[GitPackage {
+            repository: dir.clone(),
+            commit: rev.clone(),
+            manifest: "Cargo.toml".to_owned(),
+        }],
+    )
+    .expect("local pair");
+    assert_eq!(local.identities, vec![format!("git+{rev}:sim-local@0.1.0")]);
+    assert_eq!(
+        local.scope,
+        CheckScopeId::from_text("release/git-worktree").expect("local scope")
+    );
+    crate::packs::release::bind_git_release(&local).expect("local pair binds");
+    let _ = std::fs::remove_dir_all(&dir);
+}

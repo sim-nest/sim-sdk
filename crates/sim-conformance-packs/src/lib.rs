@@ -36,6 +36,20 @@ mod revocation;
 /// The 21 statically bound conformance pack entrypoints.
 pub mod packs;
 
+/// Serializes tests that execute `sim-lib-world` union machinery.
+///
+/// The cold-stage and surfaces checks run the loaded union in
+/// process, where proof leaves are memoized in a process-global
+/// cache built outside its lock. Concurrent executions under
+/// hosted parallel load report proof-failed leaves and wrong
+/// surface classifications. One test at a time keeps every
+/// assertion unchanged while removing the parallel load.
+#[cfg(test)]
+pub(crate) fn world_lock() -> std::sync::MutexGuard<'static, ()> {
+    static WORLD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    WORLD.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
 pub use authority::{
     MAX_OPERATION_LOCAL_EVIDENCE_BYTES, MAX_OPERATION_LOCAL_EVIDENCE_FACTS,
     MAX_OPERATION_LOCAL_SUPPORT_MEMBERS, OperationLocalAuthority, OperationLocalAuthorityError,
