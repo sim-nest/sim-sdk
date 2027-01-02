@@ -3886,6 +3886,16 @@
           "kind": [
             "test"
           ],
+          "name": "shared_bytes_r47",
+          "src": "crates/sim-conformance-packs/tests/shared_bytes_r47.rs"
+        },
+        {
+          "crate_types": [
+            "bin"
+          ],
+          "kind": [
+            "test"
+          ],
           "name": "succession_cold",
           "src": "crates/sim-conformance-packs/tests/succession_cold.rs"
         },
@@ -7742,20 +7752,20 @@
         }
       }
     },
-    "generation_timestamp": "2026-11-23T19:18:52+01:00",
+    "generation_timestamp": "2027-01-02T05:14:56+01:00",
     "generator": "xtask repo-contract v1",
-    "git_commit": "8e2f55644e6456f5c3157b49f1994b69dab87c4f",
+    "git_commit": "8190d5a66197d4e5f58f64c6271f309b78d8096a",
     "regeneration_command": "cargo run -p xtask -- simdoc",
     "repo": "sim-sdk",
     "schema": "sim.provenance.v1",
-    "source_commit": "8e2f55644e6456f5c3157b49f1994b69dab87c4f",
+    "source_commit": "8190d5a66197d4e5f58f64c6271f309b78d8096a",
     "source_remote": "https://github.com/sim-nest/sim-sdk",
     "validation_commands": [
       "cargo run -p xtask -- simdoc --check"
     ],
-    "workspace_hash": "5484df82a8e647d0",
+    "workspace_hash": "213802606c754723",
     "workspace_hash_algorithm": "fnv1a64",
-    "workspace_hash_input_count": 565,
+    "workspace_hash_input_count": 567,
     "workspace_hash_inputs": [
       ".github/workflows/authorship.yml",
       ".github/workflows/ci.yml",
@@ -7930,6 +7940,7 @@
       "crates/sim-conformance-packs/src/packs/succession_fresh_tests.rs",
       "crates/sim-conformance-packs/src/packs/succession_record.rs",
       "crates/sim-conformance-packs/src/packs/work.rs",
+      "crates/sim-conformance-packs/src/progress_note.rs",
       "crates/sim-conformance-packs/src/projection_authority/qualification.rs",
       "crates/sim-conformance-packs/src/projection_authority/session.rs",
       "crates/sim-conformance-packs/src/projection_authority.rs",
@@ -7980,6 +7991,7 @@
       "crates/sim-conformance-packs/tests/release_seal.rs",
       "crates/sim-conformance-packs/tests/release_transact.rs",
       "crates/sim-conformance-packs/tests/revocation_policy.rs",
+      "crates/sim-conformance-packs/tests/shared_bytes_r47.rs",
       "crates/sim-conformance-packs/tests/succession_cold.rs",
       "crates/sim-projection-admission-protocol/Cargo.toml",
       "crates/sim-projection-admission-protocol/src/activation.rs",
