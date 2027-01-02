@@ -131,6 +131,77 @@ fn field<'a>(detail: &'a str, name: &str) -> &'a str {
 mod tests {
     use super::*;
 
+    fn invoke_gen(
+        port: &PublicLocalRoadmapPort,
+        verb: &str,
+        generation: &str,
+    ) -> Result<LocalRoadmapReceipt, String> {
+        let request = LocalRoadmapRequest {
+            verb: verb.to_owned(),
+            observe: false,
+            disposable_checkout: None,
+            local_authority_token: None,
+            identity: LocalExecutionIdentity {
+                execution: "local/selected".to_owned(),
+                conduct: "conduct".to_owned(),
+                model_pick: "harbor".to_owned(),
+                proof_catalog: "catalog".to_owned(),
+                runner_generation: generation.to_owned(),
+            },
+            plan: Some(PLAN.to_owned()),
+            product: None,
+            answer: None,
+            answer_kind: None,
+            named_revision: None,
+        };
+        let handle = GenerationHandle::acquire(generation.to_owned());
+        port.invoke(&request, handle)
+            .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn status_before_admission_is_not_a_sample() {
+        // Missing observation: no plan is open, so
+        // status errors instead of reporting a
+        // quiescent read.
+        let port = PublicLocalRoadmapPort::default();
+        let result = invoke_gen(&port, "status", "generation-1");
+        assert!(
+            result.is_err(),
+            "status before admission sampled: {result:?}"
+        );
+    }
+
+    #[test]
+    fn expired_generation_is_not_a_sample() {
+        // Expired observation: the plan was
+        // admitted under generation-1; a status
+        // under generation-2 errors instead of
+        // reporting a quiescent read.
+        let port = PublicLocalRoadmapPort::default();
+        let admitted = invoke_gen(&port, "run", "generation-1").expect("admit");
+        assert_eq!(field(&admitted.detail, "outcome"), "need-direction");
+        let expired = invoke_gen(&port, "status", "generation-2");
+        assert!(expired.is_err(), "expired generation sampled: {expired:?}");
+    }
+
+    #[test]
+    fn waiting_admission_is_not_a_sample() {
+        // Waiting plan: re-running while the plan
+        // waits for direction re-admits at
+        // need-direction with zero effects; it is
+        // an admission, not a status sample.
+        let port = PublicLocalRoadmapPort::default();
+        for _ in 0..2 {
+            let run = invoke_gen(&port, "run", "generation-1").expect("run");
+            assert_eq!(field(&run.detail, "outcome"), "need-direction");
+            assert_eq!(parse_count(&run.detail, "effects").expect("effects"), 0);
+        }
+        let measured = measure().expect("hot");
+        assert_eq!(measured.samples_us.len(), SAMPLES);
+        assert_eq!(measured.effect_delta, 0);
+    }
+
     #[test]
     fn twenty_status_samples_add_no_effect() {
         let measured = measure().expect("hot");
