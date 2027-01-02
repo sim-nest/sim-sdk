@@ -12,7 +12,7 @@ use sim_conformance_v02::{CheckScopeId, RevocationStatus};
 use super::super::selection::{SelectedSource, observe_source_selection};
 use super::{
     BEGIN, HUMAN, SOURCE_DIGEST, SOURCE_PATH, act_path, bind_roadmap_authority,
-    observe_roadmap_authority,
+    observe_roadmap_authority, observe_roadmap_authority_for,
 };
 
 const SUBJECT: &str = "subject/roadmap-authority";
@@ -378,4 +378,103 @@ fn git(dir: &Path, args: &[&str]) {
         .status()
         .expect("git");
     assert!(status.success(), "{args:?}");
+}
+
+fn commit_more(dir: &Path, files: &[(&str, &str)]) -> String {
+    for (path, body) in files {
+        let full = dir.join(path);
+        if let Some(parent) = full.parent() {
+            std::fs::create_dir_all(parent).expect("parent");
+        }
+        std::fs::write(full, body).expect("write");
+        git(dir, &["add", path]);
+    }
+    git(dir, &["commit", "-m", "next"]);
+    head(dir)
+}
+
+#[test]
+fn claim_1_runs_independently_against_its_own_source() {
+    // A private fixture repo with two source
+    // revisions. No ambient checkout is read: the
+    // owner entries are observed only against this
+    // fixture, at each commit, under its own
+    // selection.
+    let dir = scratch("r77");
+    let selection_path = act_path(HUMAN).expect("path").to_owned();
+    let source_a = source_text(18, None);
+    let digest_a = digest(&source_a);
+    let rev_a = commit_files(
+        &dir,
+        &[
+            (SOURCE_PATH, &source_a),
+            (selection_path.as_str(), &handoff(&digest_a)),
+            (RUN_PATH, &format!("{BEGIN}\n")),
+        ],
+    );
+    let observed_a = observe_roadmap_authority_for(
+        SUBJECT,
+        &coords(&dir, &rev_a, SOURCE_PATH, &selection_path),
+        &digest_a,
+    )
+    .expect("selection A clears");
+    assert_eq!(observed_a.result, "completion/claim-1");
+    assert_eq!(observed_a.round, 18);
+    assert_eq!(observed_a.source_digest, digest_a);
+    bind_roadmap_authority(&observed_a).expect("bind A");
+
+    // Revision B changes the source but keeps
+    // selection A's handoff. Under selection A it
+    // exposes a gap: the blob digest no longer
+    // matches the authorized one.
+    let source_b = source_text(18, None).replace("1. claim 1", "1. claim one");
+    let digest_b = digest(&source_b);
+    assert_ne!(digest_a, digest_b);
+    let rev_b = commit_more(&dir, &[(SOURCE_PATH, &source_b)]);
+    match observe_roadmap_authority_for(
+        SUBJECT,
+        &coords(&dir, &rev_b, SOURCE_PATH, &selection_path),
+        &digest_a,
+    ) {
+        Err(error) => {
+            assert_eq!(error.code, "bad-record");
+            assert_eq!(error.detail, "source-digest");
+        }
+        Ok(_) => panic!("revision B cleared under selection A"),
+    }
+
+    // Selection B states revision B's digest.
+    // Revision B clears under its own selection.
+    let rev_b2 = commit_more(&dir, &[(selection_path.as_str(), &handoff(&digest_b))]);
+    let observed_b = observe_roadmap_authority_for(
+        SUBJECT,
+        &coords(&dir, &rev_b2, SOURCE_PATH, &selection_path),
+        &digest_b,
+    )
+    .expect("selection B clears");
+    assert_eq!(observed_b.result, "completion/claim-1");
+    assert_eq!(observed_b.source_digest, digest_b);
+    bind_roadmap_authority(&observed_b).expect("bind B");
+
+    // A digest-only change is refused: the handoff
+    // states a digest no blob has, under either
+    // selection.
+    let mut flipped = digest_b.clone();
+    let first = flipped.remove(0);
+    flipped.insert(0, if first == '0' { '1' } else { '0' });
+    let rev_flipped = commit_more(&dir, &[(selection_path.as_str(), &handoff(&flipped))]);
+    for expected in [&digest_b, &flipped] {
+        match observe_roadmap_authority_for(
+            SUBJECT,
+            &coords(&dir, &rev_flipped, SOURCE_PATH, &selection_path),
+            expected,
+        ) {
+            Err(error) => {
+                assert_eq!(error.code, "bad-record");
+                assert_eq!(error.detail, "source-digest");
+            }
+            Ok(_) => panic!("a digest-only change admitted claim 1"),
+        }
+    }
+    std::fs::remove_dir_all(&dir).ok();
 }
